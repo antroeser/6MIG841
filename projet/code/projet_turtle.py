@@ -52,6 +52,7 @@ from ihr_ros.turtle_io import open_turtle  # noqa: E402
 import gesture_commands  # noqa: E402
 from arbiter import Arbitre, Commande, JournalArbitrage  # noqa: E402
 from navigator import LisseurCible, calculer_consigne  # noqa: E402
+from navigation_obstacles import SuiveurChemin
 from object_tracker import ObjectTracker  # noqa: E402
 
 
@@ -229,6 +230,11 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
     arbitre = Arbitre(projet_cfg)
     journal = JournalArbitrage()
     lisseur = LisseurCible(projet_cfg)
+    suiveur = SuiveurChemin(
+        projet_cfg,
+        config.section("turtlesim"),
+        devoir2_cfg["obstacle"],
+    )
 
     turtle = open_turtle(args.backend, node_name="projet_turtle",
                          with_window=not args.no_window)
@@ -274,20 +280,97 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
             else:
                 arbitre.retirer("geste")
 
-            # --- modalite OBJET ------------------------------------------------
+            # --- modalite OBJET avec navigation Theta* -------------------------
             detection = tracker_objets.suivre(frame)
             consigne = None
+
             if detection is not None:
                 cible = lisseur.mettre_a_jour(detection.centre_turtlesim)
+
                 turtle.spin_once(0.0)
-                consigne = calculer_consigne(turtle.pose(), cible, projet_cfg)
+                pose = turtle.pose()
+
+                if not turtle.is_real_ros2:
+                    # Conserver le comportement du simulateur de substitution.
+                    consigne = calculer_consigne(pose, cible, projet_cfg)
+                    twist = consigne.twist
+                    motif = f"{detection.classe} -> {consigne.phase}"
+
+                elif (
+                    not turtle.backend.pose_received()
+                    or turtle.backend.obstacle_pose() is None
+                ):
+                    # Attendre les deux positions avant de naviguer.
+                    twist = Twist(0.0, 0.0)
+                    motif = "attente des poses ROS 2 (tortue/obstacle)"
+
+                else:
+                    obstacle = turtle.backend.obstacle_pose()
+
+                    point = suiveur.prochain_point(
+                        (pose.x, pose.y),
+                        cible,
+                        obstacle,
+                        maintenant,
+                    )
+
+                    if point is None:
+                        # Arrivee ou chemin impossible.
+                        twist = Twist(0.0, 0.0)
+                        motif = (
+                            f"navigation arretee : "
+                            f"{suiveur.erreur or 'cible atteinte'}"
+                        )
+
+                    else:
+                        # Tolerance plus precise pour les points intermediaires.
+                        reglage_point = dict(projet_cfg)
+
+                        reglage_point["goal_tolerance"] = (
+                            float(projet_cfg["goal_tolerance"])
+                            if suiveur.index == len(suiveur.points) - 1
+                            else 0.12
+                        )
+
+                        # Ralentir le suivi pendant les premiers essais.
+                        reglage_point["linear_speed"] = min(
+                            float(projet_cfg["linear_speed"]),
+                            0.5,
+                        )
+
+                        consigne = calculer_consigne(
+                            pose,
+                            point,
+                            reglage_point,
+                        )
+
+                        twist = consigne.twist
+
+                        motif = (
+                            f"Theta* point "
+                            f"{suiveur.index + 1}/{len(suiveur.points)}"
+                        )
+
                 arbitre.soumettre(Commande(
-                    modalite="objet", twist=consigne.twist, instant=maintenant,
-                    motif=f"{detection.classe} -> {consigne.phase}",
+                    modalite="objet",
+                    twist=twist,
+                    instant=maintenant,
+                    motif=motif,
                 ))
+
             else:
+                suiveur.reset()
                 lisseur.reset()
                 arbitre.retirer("objet")
+
+
+
+
+
+
+
+
+           
 
             # --- arbitrage et commande -----------------------------------------
             # Horodatage RELU ici, et non celui pris en haut de la trame : entre les

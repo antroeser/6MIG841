@@ -47,7 +47,7 @@ import time
 from pathlib import Path
 from typing import Any, Callable
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent / "Lab1" / "code"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent / "lab1" / "code"))
 
 from ihr_ros.backends.base import Pose, ResultatNavigation  # noqa: E402
 from planif import astar, thetastar  # noqa: E402

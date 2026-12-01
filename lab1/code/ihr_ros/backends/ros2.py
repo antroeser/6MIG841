@@ -53,6 +53,7 @@ class Ros2Backend(TurtleBackend):
             theta=float(turtle_cfg["start_theta"]),
         )
         self._pose_received = False
+        self._obstacle_pose = None
         self._closed = False
 
         self._owns_context = not rclpy.ok()
@@ -67,7 +68,29 @@ class Ros2Backend(TurtleBackend):
         self._node.create_subscription(
             PoseMsg, str(turtle_cfg["pose_topic"]), self._on_pose, depth
         )
+        obstacle_cfg = config.section("devoir2")["obstacle"]
+        topic_obstacle = f"/{obstacle_cfg['nom_tortue']}/pose"
 
+        self._sub_obstacle = self._node.create_subscription(
+            PoseMsg,
+            topic_obstacle,
+            self._on_obstacle_pose,
+            depth,
+        )
+
+    def _on_obstacle_pose(self, message) -> None:
+        """Enregistrer la derniere position de l'obstacle."""
+        with self._lock:
+            self._obstacle_pose = (
+                float(message.x),
+                float(message.y),
+            )
+
+    def obstacle_pose(self) -> tuple[float, float] | None:
+        """Retourner la position de l'obstacle, ou None si inconnue."""
+        with self._lock:
+            return self._obstacle_pose
+        
     def _on_pose(self, message) -> None:
         with self._lock:
             self._pose = Pose(
