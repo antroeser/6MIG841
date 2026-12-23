@@ -714,7 +714,9 @@ class MicrophoneInput(EntreeVocale):
             )
             return ""
 
-    def ecouter(self, invite: str = "") -> str:
+    def ecouter(self, invite: str = "", *,
+                on_transcription: Callable[[str], None] | None = None,
+                annuler_si: Callable[[], bool] | None = None) -> str:
         """
         --------------------------------------------------------------------------
         Purpose:
@@ -754,6 +756,10 @@ class MicrophoneInput(EntreeVocale):
             erreur de programme.
 
         Inputs:
+            on_transcription (Callable | None): rappel sur chaque nouveau texte partiel,
+                sans acces Tk; le Projet peut ainsi traiter STOP sans Entree.
+            annuler_si (Callable | None): vrai si la capture est devenue obsolete,
+                par exemple apres STOP; evite une nouvelle inference sur ce tampon.
             invite (str): conserve pour compatibilite d'appel (voir
                 voice_input_node.py) ; l'invite n'est plus imprimee sur stdout
                 depuis plan09.md, la fenetre remplace le journal comme surface
@@ -802,9 +808,11 @@ class MicrophoneInput(EntreeVocale):
             nonlocal dernier_texte_affiche
             while not arret.wait(timeout=self._rafraichissement):
                 texte = self._texte_depuis_tampon(trames, verrou)
-                if texte and texte != dernier_texte_affiche:
+                if not arret.is_set() and texte and texte != dernier_texte_affiche:
                     dernier_texte_affiche = texte
                     self._affichage.afficher_texte(texte)
+                    if on_transcription is not None:
+                        on_transcription(texte)
 
         fil_audio = threading.Thread(target=_lire_audio, daemon=True)
         fil_rafraichissement = threading.Thread(target=_rafraichir_periodiquement, daemon=True)
@@ -817,7 +825,7 @@ class MicrophoneInput(EntreeVocale):
         fil_audio.join(timeout=self._arret_fil_timeout)
         fil_rafraichissement.join(timeout=self._arret_fil_timeout)
 
-        if resultat is None:
+        if resultat is None or (annuler_si is not None and annuler_si()):
             # Fenetre fermee pendant l'attente : rien a publier, voice_input_node
             # arrete le noeud via le rappel on_fermeture de VoiceWindow.
             return ""
