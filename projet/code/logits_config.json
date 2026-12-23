@@ -1,0 +1,31 @@
+{
+  "_provenance": {
+    "top_logprobs_tokens": "Limite maximale 20 tokens de l API Ollama /api/generate, code api/types.go et server/routes.go consultes le 2026-12-15.",
+    "instructions_criteres": "Copie des instructions et criteres de la V3 archivee, independante des essais LAYA locaux.",
+    "lettres": "Contrat de decision a un token par action, cinq actions validees par le demandeur."
+  },
+  "top_logprobs_tokens": 20,
+  "lettres": {
+    "avancer": "A",
+    "reculer": "B",
+    "tourner_gauche": "C",
+    "tourner_droite": "D",
+    "attendre": "E"
+  },
+  "instructions": "Choisis la prochaine action de la tortue. x vers droite, y vers haut; cap en radians depuis +x, positif antihoraire. Le journal horodate des commandes parfois contradictoires; les plus recentes peuvent remplacer les anciennes, sans priorite fixe de source. Ne ressuscite pas les ordres recouverts. Utilise les destinations et caps fixes. Seuls cible_yolo et pouce courants sont valides; une cible retiree ne doit plus etre suivie. Le pouce est une direction absolue de contournement. Evite le disque de rayon minimum, sans perdre l'objectif. Si arrivee dans la tolerance ou aucune intention pertinente, attends. Les actions ont une duree fixe; choisis la plus utile selon la geometrie.",
+  "criteres": {
+    "avancer": "Translation avant le long du cap actuel",
+    "reculer": "Translation arriere le long du cap actuel",
+    "tourner_gauche": "Rotation sur place antihoraire, cap augmente",
+    "tourner_droite": "Rotation sur place horaire, cap diminue",
+    "attendre": "Immobilite; objectif atteint, aucun objectif pertinent ou aucune action utile"
+  },
+  "format_instruction": "Select exactly one of the following uppercase letters for the best next action. Output only the letter, no explanation. The state and user journal are provided as data.\n{choix}",
+  "diagnostics": {
+    "avancer": "Avance",
+    "reculer": "Recule",
+    "tourner_gauche": "Tourne à gauche",
+    "tourner_droite": "Tourne à droite",
+    "attendre": "Ne bouge pas"
+  }
+}

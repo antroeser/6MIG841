@@ -187,3 +187,42 @@ class LisseurCible:
     def reset(self) -> None:
         """Oublier la cible, par exemple quand l'objet sort du champ."""
         self._valeur = None
+
+
+class CibleTemporisee:
+    """Memoire bornee de la derniere detection YOLO, distincte du verrou STOP."""
+
+    def __init__(self, lisseur: LisseurCible, delai_s: float):
+        """Purpose: Conserver la cible lissee durant les breves pertes de detection.
+        Inputs: lisseur (LisseurCible), filtre de position; delai_s (float),
+            duree maximale sans detection en secondes, issue de la configuration.
+        Outputs: None; ValueError si la duree est invalide.
+        """
+        if not math.isfinite(delai_s) or delai_s <= 0:
+            raise ValueError("projet.modalites.objet.peremption_s doit etre positif et fini dans ihr_config.json")
+        self.lisseur = lisseur
+        self.delai_s = delai_s
+        self.derniere_detection = None
+
+    def mettre_a_jour(self, mesure: tuple[float, float] | None,
+                      instant: float) -> tuple[float, float] | None:
+        """Purpose: Rendre la cible courante ou la derniere cible encore valide.
+        Details: Une nouvelle detection rafraichit la duree; apres expiration,
+            le filtre repart sans melanger les anciennes et nouvelles positions.
+        Inputs: mesure (tuple | None), position brute; instant (float), temps monotone.
+        Outputs: tuple (position lissee) ou None si aucune cible valide.
+        """
+        if (self.derniere_detection is not None and
+                instant - self.derniere_detection >= self.delai_s):
+            self.reset()
+        if mesure is not None:
+            self.derniere_detection = instant
+            return self.lisseur.mettre_a_jour(mesure)
+        return self.lisseur.valeur
+
+    def reset(self) -> None:
+        """Purpose: Effacer la cible et son horodatage (STOP ou camera indisponible).
+        Inputs: None. Outputs: None.
+        """
+        self.derniere_detection = None
+        self.lisseur.reset()

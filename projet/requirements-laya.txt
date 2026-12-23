@@ -1,0 +1,2 @@
+# V3 uniquement; ne pas installer pour V2.
+laya==0.5.13

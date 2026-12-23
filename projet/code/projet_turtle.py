@@ -1,30 +1,7 @@
-"""
-projet_turtle.py - Projet de session : commander la tortue par objet, geste et voix.
+"""Orchestration YOLO (cible), pouce (cout du chemin), securite et voix.
 
-Integration des trois travaux du cours :
-
-    Lab1     -> socle ihr_ros : configuration, geometrie, dorsale ROS2 ou substitut
-    Devoir 1 -> thumb_detector, reutilise tel quel pour les gestes
-    Devoir 2 -> llm_interpreter et state_machine, reutilises pour la voix
-    Projet   -> YOLO, asservissement, et surtout l'ARBITRAGE entre les trois
-
-Ce que le Projet ajoute aux rendus etudiants
----------------------------------------------
-Les trois rendus melangeaient deux modalites au plus, par un `if/elif` implicite.
-Ici, les modalites sont trois, elles sont declarees dans la configuration avec leur
-priorite et leur duree de validite, l'arbitrage est visible a l'ecran, et un geste
-d'arret d'urgence l'emporte sur tout.
-
-La voix tourne dans un FIL SEPARE. C'est necessaire : la reconnaissance vocale bloque
-plusieurs secondes, et la mettre dans la boucle video gelerait l'image et le suivi
-d'objet. Le fil ne commande jamais la tortue directement, il depose une commande
-horodatee dans l'arbitre, qui reste seul a decider.
-
-Usage :
-    python Projet/code/projet_turtle.py
-    python Projet/code/projet_turtle.py --classes banana fork
-    python Projet/code/projet_turtle.py --no-voice --backend sim
-    python Projet/code/projet_turtle.py --headless --max-frames 60 --json
+Lancement inchange : python projet/code/projet_turtle.py.
+Code de sortie : 0 succes, 2 arguments invalides, autre valeur erreur.
 """
 
 from __future__ import annotations
@@ -32,7 +9,6 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-import threading
 import time
 from pathlib import Path
 from typing import Any
@@ -40,6 +16,7 @@ from typing import Any
 _ICI = Path(__file__).resolve().parent
 _RACINE = _ICI.parent.parent
 sys.path.insert(0, str(_ICI))
+sys.path.insert(0, str(_RACINE / "lab1" / "code"))
 sys.path.insert(0, str(_RACINE / "dev1" / "code"))
 sys.path.insert(0, str(_RACINE / "dev2" / "code"))
 
@@ -50,9 +27,12 @@ from ihr_ros.overlay import AMBER, CYAN, GREEN, RED, WHITE, draw_box, draw_hand,
 from ihr_ros.turtle_io import open_turtle  # noqa: E402
 
 import gesture_commands  # noqa: E402
-from arbiter import Arbitre, Commande, JournalArbitrage  # noqa: E402
-from navigator import LisseurCible, calculer_consigne  # noqa: E402
-from navigation_obstacles import SuiveurChemin
+from arbiter import (Arbitrage, JournalArbitrage, arbitrer_projet, OBJET, GESTE,
+                     SOURCES_MANUELLES, AUCUNE)  # noqa: E402
+from commandes_projet import BoiteCommandes, CommandesProjet  # noqa: E402
+from dialogue_projet import EntreesProjet, reglages_interpreteur  # noqa: E402
+from navigator import CibleTemporisee, LisseurCible, calculer_consigne  # noqa: E402
+from navigation_obstacles import SuiveurChemin, parametre
 from object_tracker import ObjectTracker  # noqa: E402
 
 
@@ -69,71 +49,6 @@ def configure_streams() -> None:
                 reconfigure(errors="replace")
             except (ValueError, OSError):
                 pass
-
-
-class FilVocal(threading.Thread):
-    """
-    Modalite vocale, dans son propre fil.
-
-    Reutilise le Devoir 2 sans le modifier. Le fil ne touche JAMAIS a la tortue : il
-    depose une commande horodatee dans l'arbitre. Une modalite qui commanderait
-    directement court-circuiterait l'arbitrage et l'arret d'urgence.
-    """
-
-    def __init__(self, arbitre: Arbitre, settings: dict[str, Any],
-                 mode_entree: str, phrases: list[str] | None):
-        super().__init__(name="ihr-voix", daemon=True)
-        self._arbitre = arbitre
-        self._cfg = settings
-        self._mode = mode_entree
-        self._phrases = phrases
-        self._stop = threading.Event()
-        self.erreur: str = ""
-        self.commandes_emises: list[str] = []
-
-    def demander_arret(self) -> None:
-        """Demander l'arret du fil. Il se termine apres l'ecoute en cours."""
-        self._stop.set()
-
-    def run(self) -> None:  # pragma: no cover - teste par ses parties, pas en fil
-        try:
-            from llm_interpreter import LlmInterpreter
-            from state_machine import Etat, MachineDialogue
-            from voice import ouvrir_entree
-
-            entree = ouvrir_entree(self._mode, self._cfg, self._phrases)
-            interprete = LlmInterpreter(self._cfg)
-            machine = MachineDialogue(
-                mots_accord=self._cfg["affirmative_words"],
-                mots_refus=self._cfg["negative_words"],
-                mots_sortie=self._cfg["quit_words"],
-            )
-
-            while not self._stop.is_set() and machine.etat is not Etat.ARRET:
-                etat = machine.etat
-                if etat is Etat.ECOUTE:
-                    machine.entendu(entree.ecouter("Commande ?"))
-                elif etat in (Etat.CONFIRMATION_COMMANDE, Etat.CONFIRMATION_ACTION):
-                    machine.repondu(entree.ecouter("oui ou non ?"))
-                elif etat is Etat.INTERPRETATION:
-                    resultat = interprete.interpreter(machine.commande)
-                    if resultat.ok:
-                        machine.interprete(resultat.action)
-                    else:
-                        machine.echec_interpretation(resultat.erreur)
-                elif etat is Etat.EXECUTION:
-                    action = machine.action
-                    self._arbitre.soumettre(Commande(
-                        modalite="voix",
-                        twist=Twist(action.linear, action.angular),
-                        instant=time.monotonic(),
-                        motif=f"commande vocale « {action.nom} »",
-                    ))
-                    self.commandes_emises.append(action.nom)
-                    machine.execute()
-            entree.close()
-        except Exception as exc:
-            self.erreur = f"{type(exc).__name__}: {exc}"
 
 
 def construire_lignes(arbitrage, geste, detection, consigne, fps: float,
@@ -175,11 +90,50 @@ def construire_lignes(arbitrage, geste, detection, consigne, fps: float,
     return lignes
 
 
+def appliquer_securite(arbitrage: Arbitrage, cible_presente: bool,
+                       geste: gesture_commands.Geste | None = None) -> Arbitrage:
+    """Purpose: Interdire le mouvement pendant un geste de securite ou un suivi sans cible.
+    Inputs: arbitrage (Arbitrage), commande candidate; cible_presente (bool);
+        geste (Geste | None), observation de la trame courante.
+    Outputs: Arbitrage, commande intacte si autorisee ou deja immobile, sinon arret.
+    """
+    if geste is not None and (geste.urgence or geste.nom == gesture_commands.PAUSE):
+        return Arbitrage(Twist(), "geste", geste.describe(),
+                         arbitrage.candidates, arbitrage.perimees)
+    if not cible_presente and arbitrage.modalite in (OBJET, GESTE) and arbitrage.twist != Twist():
+        return Arbitrage(Twist(), "aucune", "cible YOLO absente",
+                         arbitrage.candidates, arbitrage.perimees)
+    return arbitrage
+
+
+def choisir_mode_entree(args: argparse.Namespace, mode_config: str) -> str | None:
+    """Purpose: Resoudre les options d'entree sans ouvrir de camera ni de micro.
+    Inputs: args (Namespace), options CLI; mode_config (str), devoir2.input_mode.
+    Outputs: str | None, mode actif; ValueError pour des options incompatibles.
+    """
+    if args.no_input:
+        if args.no_voice or args.input is not None or args.keyboard_terminal:
+            raise ValueError("--no-input ne peut pas etre combine avec une option d'entree")
+        return None
+    if args.no_voice:
+        if args.input == "micro":
+            raise ValueError("--no-voice est incompatible avec --input micro")
+        mode = "script" if args.input == "script" else "clavier"
+    else:
+        mode = args.input or mode_config
+    if mode not in ("auto", "micro", "clavier", "script"):
+        raise ValueError(f"Mode d'entree inconnu : {mode}")
+    if args.keyboard_terminal and mode not in ("auto", "clavier"):
+        raise ValueError("--keyboard-terminal necessite --input auto ou clavier")
+    return mode
+
+
 def run(args: argparse.Namespace) -> dict[str, Any]:
     """
     --------------------------------------------------------------------------
     Purpose:
-        Boucle principale du Projet : percevoir, arbitrer, commander, afficher.
+        Boucle principale : fusionner cible YOLO et preference du pouce dans le
+        chemin, arbitrer la voix et les arrets, commander et afficher.
 
     Inputs:
         args (Namespace): arguments de la ligne de commande
@@ -188,12 +142,17 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         resume (dict): trames, cadence, journal d'arbitrage, modalites vues
     --------------------------------------------------------------------------
     """
+    if getattr(args, "laya", False) or getattr(args, "logits", False):
+        from projet_laya import run_laya
+        return run_laya(args, choisir_mode_entree)
+
     import cv2
 
     devoir1_cfg = config.section("devoir1")
     devoir2_cfg = config.section("devoir2")
     projet_cfg = config.section("projet")
     camera_cfg = config.section("camera")
+    mode_entree = choisir_mode_entree(args, devoir2_cfg["input_mode"])
 
     # --- perception ------------------------------------------------------------
     source: str | int = args.source if args.source else int(
@@ -227,9 +186,13 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
     connexions = hand_connections()
 
     # --- decision --------------------------------------------------------------
-    arbitre = Arbitre(projet_cfg)
+    boite = BoiteCommandes(projet_cfg)
+    commandes = CommandesProjet(projet_cfg, config.section("turtlesim"), devoir2_cfg["obstacle"])
     journal = JournalArbitrage()
-    lisseur = LisseurCible(projet_cfg)
+    suivi_cible = CibleTemporisee(
+        LisseurCible(projet_cfg),
+        parametre(projet_cfg.get("modalites", {}).get(OBJET, {}),
+                  "peremption_s", f"projet.modalites.{OBJET}"))
     suiveur = SuiveurChemin(
         projet_cfg,
         config.section("turtlesim"),
@@ -239,25 +202,45 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
     turtle = open_turtle(args.backend, node_name="projet_turtle",
                          with_window=not args.no_window)
 
-    fil_voix: FilVocal | None = None
-    if not args.no_voice:
-        fil_voix = FilVocal(arbitre, devoir2_cfg, args.input or "clavier", args.phrases)
-        fil_voix.start()
+    entrees = None
+    if mode_entree is not None:
+        try:
+            entrees = EntreesProjet(mode_entree, args.phrases,
+                                    reglages_interpreteur(devoir2_cfg, projet_cfg), boite,
+                                    clavier_terminal=args.keyboard_terminal)
+        except Exception:
+            turtle.stop()
+            tracker_mains.close()
+            capture.release()
+            turtle.close()
+            raise
 
     print(f"Projet - classes suivies : {', '.join(classes)}")
-    print(f"Modalites (priorite decroissante) : {', '.join(arbitre.modalites)}")
-    print(f"Voix : {'active' if fil_voix else 'desactivee'}")
+    print(f"[arbitrage] mode initial : {commandes.mode}")
+    print(f"Mode d'entree : {mode_entree or 'desactive'}")
 
     quit_keys = {int(code) for code in devoir1_cfg["quit_key_codes"]}
     frames = 0
     started = time.monotonic()
     fps = 0.0
     dernier_arbitrage = None
+    derniere_pose_a = None
+    commandes_emises = []
 
     try:
         while True:
+            if entrees is not None:
+                entrees.pump()
+            if boite.securite(time.monotonic()) is not None:
+                turtle.stop()
             ok, frame = capture.read()
             if not ok or frame is None:
+                boite.signaler_stimulus(time.monotonic())
+                turtle.stop()
+                suiveur.reset()
+                suivi_cible.reset()
+                commandes.derniere_source = None
+                commandes.suspendre_routes(None)
                 if args.source:
                     break
                 continue
@@ -272,121 +255,118 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
             geste = gesture_commands.reconnaitre(
                 [m.landmarks for m in mains], width, height, devoir1_cfg, projet_cfg
             )
-            if geste is not None:
-                arbitre.soumettre(Commande(
-                    modalite="geste", twist=geste.twist, instant=maintenant,
-                    motif=geste.describe(), urgence=geste.urgence,
-                ))
-            else:
-                arbitre.retirer("geste")
+            pouce = geste.direction if geste is not None else None
+            geste_securite = geste is not None and (geste.urgence or geste.nom == gesture_commands.PAUSE)
+            boite.observer_geste(time.monotonic(),
+                                 geste is not None and geste.urgence,
+                                 geste is not None and geste.nom == gesture_commands.PAUSE)
+            if geste_securite:
+                turtle.stop()
 
-            # --- modalite OBJET avec navigation Theta* -------------------------
+            # --- perception et candidats ------------------------------------
             detection = tracker_objets.suivre(frame)
+            turtle.spin_once(0.0)
+            pose = turtle.pose()
+            depart = (pose.x, pose.y)
+            maintenant = time.monotonic()
+            periode = max(commandes.periode, maintenant - derniere_pose_a) if derniere_pose_a is not None else commandes.periode
+            derniere_pose_a = maintenant
+            poses_valides = (not turtle.is_real_ros2 or
+                (turtle.backend.pose_received() and turtle.backend.obstacle_pose() is not None))
+            # Utiliser la detection brute, pas la consigne retenue ni la cible lissee.
+            boite.observer_stimuli(maintenant, detection is not None or geste is not None
+                                   or not poses_valides)
+            generation_precedente = commandes.generation
+            commandes.synchroniser(boite)
+            commandes.observer_pose(pose)
+            obstacle = turtle.backend.obstacle_pose() if turtle.is_real_ros2 else None
+            securite = boite.securite(maintenant)
+            if securite is not None or not poses_valides or commandes.generation != generation_precedente:
+                suivi_cible.reset()
+                suiveur.reset()
+            # La memoire de suivi ne constitue jamais un stimulus de securite.
+            # Aucun objectif anterieur au STOP ne doit etre reactive par elle.
+            cible = (suivi_cible.mettre_a_jour(
+                detection.centre_turtlesim if detection is not None else None, maintenant)
+                if securite is None and poses_valides else None)
+            if cible is None:
+                suiveur.reset()
             consigne = None
+            if pouce is not None and securite is None:
+                commandes.direction(depart, None, None, pouce)  # remplace une preference persistante
+            if geste_securite and securite is None:
+                securite = Arbitrage(Twist(), GESTE, geste.describe())
+            elif not poses_valides and securite is None:
+                securite = Arbitrage(Twist(), AUCUNE, "attente des poses ROS 2 (tortue/obstacle)")
 
-            if detection is not None:
-                cible = lisseur.mettre_a_jour(detection.centre_turtlesim)
+            objet = (Arbitrage(Twist(), OBJET, "cible YOLO presente") if cible is not None else None)
+            manuelles = commandes.disponibles()
+            selection_mode = commandes.mode
+            selection = arbitrer_projet(selection_mode, objet, manuelles, pouce is not None, securite)
 
-                turtle.spin_once(0.0)
-                pose = turtle.pose()
-
+            # --- calcul de la seule trajectoire retenue -----------------------
+            if securite is None and selection.modalite in (OBJET, GESTE) and cible is not None:
+                # Un objectif visuel retenu remplace les plans manuels, il ne les
+                # suspend pas. Une pause seule ne les annule pas.
+                commandes.annuler_mouvements("objectif YOLO prioritaire")
+                manuelles = commandes.disponibles()
+                direction = commandes.direction(depart, cible, obstacle, pouce)
                 if not turtle.is_real_ros2:
-                    # Conserver le comportement du simulateur de substitution.
                     consigne = calculer_consigne(pose, cible, projet_cfg)
                     twist = consigne.twist
-                    motif = f"{detection.classe} -> {consigne.phase}"
-
-                elif (
-                    not turtle.backend.pose_received()
-                    or turtle.backend.obstacle_pose() is None
-                ):
-                    # Attendre les deux positions avant de naviguer.
-                    twist = Twist(0.0, 0.0)
-                    motif = "attente des poses ROS 2 (tortue/obstacle)"
-
+                    motif = f"{detection.classe if detection is not None else 'derniere cible YOLO'} -> {consigne.phase}"
                 else:
-                    obstacle = turtle.backend.obstacle_pose()
-
-                    point = suiveur.prochain_point(
-                        (pose.x, pose.y),
-                        cible,
-                        obstacle,
-                        maintenant,
-                    )
-
+                    point = suiveur.prochain_point(depart, cible, obstacle, maintenant,
+                                                   direction=direction)
                     if point is None:
-                        # Arrivee ou chemin impossible.
-                        twist = Twist(0.0, 0.0)
-                        motif = (
-                            f"navigation arretee : "
-                            f"{suiveur.erreur or 'cible atteinte'}"
-                        )
-
+                        twist = Twist()
+                        motif = f"navigation arretee : {suiveur.erreur or 'cible atteinte'}"
                     else:
-                        # Tolerance plus precise pour les points intermediaires.
                         reglage_point = dict(projet_cfg)
-
                         reglage_point["goal_tolerance"] = (
                             float(projet_cfg["goal_tolerance"])
                             if suiveur.index == len(suiveur.points) - 1
-                            else 0.12
-                        )
-
-                        # Ralentir le suivi pendant les premiers essais.
+                            else parametre(projet_cfg, "tolerance_point_unites"))
                         reglage_point["linear_speed"] = min(
                             float(projet_cfg["linear_speed"]),
-                            0.5,
-                        )
-
-                        consigne = calculer_consigne(
-                            pose,
-                            point,
-                            reglage_point,
-                        )
-
+                            parametre(projet_cfg, "vitesse_suivi_max_unites_s"))
+                        consigne = calculer_consigne(pose, point, reglage_point)
                         twist = consigne.twist
+                        motif = f"Theta* point {suiveur.index + 1}/{len(suiveur.points)}"
+                objet = Arbitrage(twist, OBJET, motif)
+            elif securite is None and selection.modalite in SOURCES_MANUELLES:
+                # Une cible visuelle evincee ne doit pas reapparaitre depuis
+                # sa seule memoire a la fin du mouvement manuel.
+                suivi_cible.reset()
+                # Seul le plan manuel retenu avance.
+                manuelles.update(commandes.candidates(pose, obstacle, periode, selection.modalite, pouce, maintenant))
 
-                        motif = (
-                            f"Theta* point "
-                            f"{suiveur.index + 1}/{len(suiveur.points)}"
-                        )
-
-                arbitre.soumettre(Commande(
-                    modalite="objet",
-                    twist=twist,
-                    instant=maintenant,
-                    motif=motif,
-                ))
-
-            else:
-                suiveur.reset()
-                lisseur.reset()
-                arbitre.retirer("objet")
-
-
-
-
-
-
-
-
-           
-
-            # --- arbitrage et commande -----------------------------------------
-            # Horodatage RELU ici, et non celui pris en haut de la trame : entre les
-            # deux, MediaPipe et YOLO ont consomme plusieurs dizaines de
-            # millisecondes, pendant lesquelles le fil vocal a pu deposer une
-            # commande. Arbitrer avec un instant perime la ferait paraitre venue du
-            # futur. C'est la moitie applicative du defaut mesure le 2026-09-18,
-            # l'autre moitie etant corrigee dans arbiter.arbitrer.
+            # --- arbitrage final et unique publication ------------------------
+            # Le verrou protege la verification finale contre un STOP arrive
+            # pendant YOLO, Theta* ou l'interpretation d'une autre source.
             instant_decision = time.monotonic()
-            arbitrage = arbitre.arbitrer(instant_decision)
-            dernier_arbitrage = arbitrage
-            if journal.observer(instant_decision, arbitrage):
-                print(f"[arbitrage] {arbitrage.describe()}")
-
-            turtle.drive(linear=arbitrage.twist.linear_x,
-                         angular=arbitrage.twist.angular_z)
+            with boite.verrou:
+                verrou = boite.securite(instant_decision)
+                if verrou is not None:
+                    securite = verrou
+                elif boite.generation != commandes.generation:
+                    securite = Arbitrage(Twist(), AUCUNE, "commandes invalidees; resynchronisation")
+                # La selection initiale reste valable pour cette trame, meme
+                # si une directive de mode est executee en tete d'une sequence.
+                arbitrage = arbitrer_projet(
+                    selection_mode, objet, manuelles, pouce is not None, securite)
+                if securite is not None or arbitrage.modalite not in (OBJET, GESTE):
+                    suiveur.reset()
+                commandes.suspendre_routes(arbitrage.modalite if securite is None else None)
+                dernier_arbitrage = arbitrage
+                if journal.observer(instant_decision, arbitrage):
+                    print(f"[arbitrage] {arbitrage.describe()}")
+                turtle.drive(linear=arbitrage.twist.linear_x, angular=arbitrage.twist.angular_z)
+                if securite is None and arbitrage.modalite in SOURCES_MANUELLES:
+                    commandes.derniere_source = arbitrage.modalite
+                    if arbitrage.twist != Twist():
+                        if not commandes_emises or commandes_emises[-1] != (arbitrage.modalite, arbitrage.motif):
+                            commandes_emises.append((arbitrage.modalite, arbitrage.motif))
             turtle.spin_once(0.0)
 
             frames += 1
@@ -401,8 +381,12 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                     x1, y1, x2, y2 = detection.boite
                     draw_box(frame, x1, y1, x2, y2,
                              f"{detection.classe} {detection.confiance:.2f}")
-                draw_lines(frame, construire_lignes(arbitrage, geste, detection,
-                                                    consigne, fps, turtle.pose()))
+                lignes = construire_lignes(arbitrage, geste, detection, consigne, fps, turtle.pose())
+                if (detection is None and cible is not None and securite is None
+                        and arbitrage.modalite in (OBJET, GESTE)):
+                    lignes.append(("YOLO : derniere cible memorisee", AMBER))
+                lignes.append((f"mode : {commandes.mode} | preference : {commandes.preference or 'aucune'}", WHITE))
+                draw_lines(frame, lignes)
                 put_text(frame, "q / Echap : quitter", (12, height - 14), WHITE, 0.45, 1)
                 cv2.imshow("Projet - objet, geste et voix", frame)
                 if (cv2.waitKey(1) & 0xFF) in quit_keys:
@@ -411,8 +395,9 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
             if args.max_frames and frames >= args.max_frames:
                 break
     finally:
-        if fil_voix is not None:
-            fil_voix.demander_arret()
+        turtle.stop()
+        if entrees is not None:
+            entrees.fermer()
         tracker_mains.close()
         capture.release()
         if not args.headless:
@@ -423,11 +408,13 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         "trames": frames,
         "ips": round(fps, 2),
         "classes_suivies": classes,
-        "modalites_declarees": list(arbitre.modalites),
-        "derniere_modalite": dernier_arbitrage.modalite if dernier_arbitrage else "aucune",
+        "modalites_declarees": [GESTE, OBJET, *SOURCES_MANUELLES],
+        "mode_priorite": commandes.mode,
+        "derniere_modalite": dernier_arbitrage.modalite if dernier_arbitrage else AUCUNE,
         "journal_arbitrage": [(round(t - started, 2), m, r) for t, m, r in journal.entrees],
-        "commandes_vocales": fil_voix.commandes_emises if fil_voix else [],
-        "erreur_fil_vocal": fil_voix.erreur if fil_voix else "",
+        "commandes_vocales": [motif for source, motif in commandes_emises if source == SOURCES_MANUELLES[0]],
+        "commandes_manuelles": commandes_emises,
+        "erreur_fil_vocal": "; ".join(entrees.erreurs + [fil.erreur for fil in entrees.fils.values() if fil.erreur]) if entrees else "",
     }
 
 
@@ -446,17 +433,45 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--no-window", action="store_true",
                         help="ne pas ouvrir la fenetre du substitut de tortue")
     parser.add_argument("--no-voice", action="store_true",
-                        help="desactiver la modalite vocale")
+                        help="desactiver le micro, conserver le clavier")
+    parser.add_argument("--no-input", action="store_true",
+                        help="desactiver le micro et le clavier")
+    parser.add_argument("--keyboard-terminal", action="store_true",
+                        help="saisir dans le terminal principal au lieu de la console clavier isolee")
     parser.add_argument("--input", default=None,
                         choices=["micro", "clavier", "script", "auto"],
-                        help="source des phrases pour la modalite vocale")
+                        help="auto : micro et clavier simultanes; ou source unique")
     parser.add_argument("--phrases", nargs="*", default=None,
                         help="phrases du mode script de la modalite vocale")
     parser.add_argument("--headless", action="store_true")
     parser.add_argument("--max-frames", type=int, default=0)
     parser.add_argument("--json", action="store_true")
+    moteurs = parser.add_mutually_exclusive_group()
+    moteurs.add_argument("--laya", action="store_true", help="V3 experimentale Vega (Turtlesim uniquement)")
+    moteurs.add_argument("--laya-check", action="store_true", help="charger et tester Vega sans deplacement")
+    moteurs.add_argument("--logits", action="store_true", help="V3 experimentale Ollama par logprobs (Turtlesim uniquement)")
+    moteurs.add_argument("--logits-check", action="store_true", help="tester les cinq commandes sans deplacement")
+    parser.add_argument("--logits-model", default=None, help="tag Ollama; defaut : devoir2.llm_model")
+    parser.add_argument("--logits-show-prompt", action="store_true", help="afficher les requetes Ollama completes")
+    parser.add_argument("--confirm-commands", action=argparse.BooleanOptionalAction, default=False,
+                        help="V3 : confirmation du texte vocal et clavier; sans effet en V2")
     args = parser.parse_args(argv)
 
+    if (args.logits_model is not None or args.logits_show_prompt) and not (args.logits or args.logits_check):
+        parser.error("--logits-model et --logits-show-prompt exigent --logits ou --logits-check")
+    if args.logits_check:
+        from projet_laya import verifier_logits
+        print(json.dumps(verifier_logits(args), indent=2, ensure_ascii=False))
+        return 0
+    if args.laya_check:
+        from projet_laya import verifier_laya
+        print(json.dumps(verifier_laya(), indent=2, ensure_ascii=False))
+        return 0
+
+    try:
+        choisir_mode_entree(args, config.section("devoir2")["input_mode"])
+    except ValueError as exc:
+        parser.error(str(exc))
     resume = run(args)
 
     if args.json:
@@ -464,6 +479,8 @@ def main(argv: list[str] | None = None) -> int:
     else:
         print(f"\n{resume['trames']} trames, {resume['ips']} ips, "
               f"derniere modalite : {resume['derniere_modalite']}")
+        if args.laya or args.logits:
+            print(json.dumps(resume, ensure_ascii=False))
         for instant, modalite, motif in resume["journal_arbitrage"]:
             print(f"  {instant:6.2f}s  {modalite:8s} {motif}")
     return 0

@@ -248,3 +248,45 @@ class JournalArbitrage:
         self._derniere = arbitrage.modalite
         self.entrees.append((instant, arbitrage.modalite, arbitrage.motif))
         return True
+
+
+# Identifiants du nouvel arbitre interactif. L'Arbitre historique reste disponible
+# pour les noeuds ROS2 autonomes du Dev2 et les tests de compatibilite.
+OBJET, GESTE, VOIX, CLAVIER, AUCUNE = "objet", "geste", "voix", "clavier", "aucune"
+PRIORITE_OBJET, PRIORITE_VOIX = "priorite_objet", "priorite_voix"
+STOP, REPRISE = "arreter", "reprendre"
+PREFERENCES = ("contourner_gauche", "contourner_droite", "contourner_haut", "contourner_bas")
+MODES = (PRIORITE_OBJET, PRIORITE_VOIX)
+SOURCES_MANUELLES = (VOIX, CLAVIER)
+
+
+def arbitrer_projet(mode: str, objet: Arbitrage | None, manuelles: dict[str, Arbitrage],
+                    geste_directionnel: bool, securite: Arbitrage | None) -> Arbitrage:
+    """Purpose: Arbitrer toutes les sorties du programme interactif.
+    Details: Securite absolue. Un pouce guide le but retenu: en mode voix avec
+        une commande manuelle disponible, il ne redirige pas vers YOLO. Sinon
+        il conserve la priorite gestuelle sur le suivi. La voix precede toujours
+        le clavier. Une consigne nulle reste candidate.
+    Inputs: mode (str), priorite active; objet (Arbitrage | None), suivi disponible;
+        manuelles (dict), consignes par source; geste_directionnel (bool), pouce;
+        securite (Arbitrage | None), verrou ou geste de securite.
+    Outputs: Arbitrage, vitesse retenue; aucune vitesse en absence de candidate.
+    """
+    if mode not in MODES:
+        raise ValueError(f"Mode inconnu : {mode}")
+    candidats = dict(manuelles)
+    if objet is not None:
+        candidats[OBJET] = objet
+    noms = tuple(candidats)
+    if securite is not None:
+        return Arbitrage(Twist(), securite.modalite, securite.motif, noms)
+    if (geste_directionnel and objet is not None and
+            not (mode == PRIORITE_VOIX and manuelles)):
+        return Arbitrage(objet.twist, GESTE, objet.motif, noms)
+    ordre = ((OBJET, *SOURCES_MANUELLES) if mode == PRIORITE_OBJET
+             else (*SOURCES_MANUELLES, OBJET))
+    for source in ordre:
+        if source in candidats:
+            decision = candidats[source]
+            return Arbitrage(decision.twist, source, decision.motif, noms)
+    return Arbitrage(Twist(), AUCUNE, "aucune commande disponible")

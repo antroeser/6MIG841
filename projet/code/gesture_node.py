@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent / "Devoir1" / "code"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent / "dev1" / "code"))
 
 import rclpy  # noqa: E402
 from rclpy.node import Node  # noqa: E402
@@ -115,9 +115,9 @@ class GestureNode(Node):
         --------------------------------------------------------------------------
         Purpose:
             Lire une trame, reconnaitre un geste, publier. Ne publie RIEN si la
-            trame est absente ou si aucun geste n'est reconnu (gesture_commands
-            rend None dans ce cas) : une minuterie qui publierait un geste
-            inexistant inonderait l'arbitre de commandes vides.
+            trame est absente ou si aucun geste de securite n'est reconnu.
+            Le message Commande de ce lanceur separe ne transporte pas la preference
+            directionnelle, qui est integree dans projet_turtle.py.
 
         Inputs:
             aucun (rappel de minuterie)
@@ -136,7 +136,7 @@ class GestureNode(Node):
             [main.landmarks for main in mains], largeur, hauteur,
             self._devoir1_cfg, self._projet_cfg,
         )
-        if geste is None:
+        if geste is None or geste.direction is not None:
             return
 
         message = Commande()
@@ -145,7 +145,7 @@ class GestureNode(Node):
         message.angular_z = float(geste.twist.angular_z)
         message.instant = float(self._horloge())
         message.motif = geste.describe()
-        message.urgence = bool(geste.urgence)
+        message.urgence = bool(geste.urgence or geste.nom == gesture_commands.PAUSE)
         self._pub.publish(message)
 
     def close(self) -> None:

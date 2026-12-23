@@ -12,8 +12,8 @@ reellement cette ligne, jusque-la vraie seulement en prose.
 `TurtleBackend.goto_pose` (backends/base.py) refuse PAR DEFAUT, en nommant la
 dorsale : c'est vrai pour le substitut et pour la dorsale ROS2 ordinaire, qui n'ont
 aucun planificateur propre. `aller_a_pose` compense cette absence en appelant un
-planificateur du Lab 1 (planif.astar / planif.thetastar, REUTILISES SANS
-MODIFICATION), puis en parcourant le chemin rendu avec `navigator.calculer_consigne`
+planificateur du Lab 1 (planif.astar / planif.thetastar, REUTILISES AVEC COUTS PONDERES
+OPTIONNELS), puis en parcourant le chemin rendu avec `navigator.calculer_consigne`
 (Projet, REUTILISE SANS MODIFICATION), point de passage par point de passage.
 
 Sur la dorsale Nav2, c'est L'INVERSE, et c'est le CONTROLE NEGATIF explicitement
@@ -67,7 +67,7 @@ def planifier_chemin(depart: tuple[float, float], but: tuple[float, float],
     Purpose:
         Calculer un chemin de points de passage, en unites, depart et but etant
         dans les MEMES unites que `monde`. Le planificateur (A* ou Theta*,
-        REUTILISES SANS MODIFICATION) est choisi PAR NOM, jamais par un `if`
+        avec couts ponderes optionnels) est choisi PAR NOM, jamais par un `if`
         ecrit ici sur la geometrie de l'appelant.
 
     Inputs:

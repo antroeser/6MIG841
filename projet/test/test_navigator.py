@@ -18,7 +18,7 @@ import math
 import pytest
 
 from ihr_ros.backends.base import Pose, Twist
-from navigator import LisseurCible, calculer_consigne
+from navigator import CibleTemporisee, LisseurCible, calculer_consigne
 
 
 # ---------------------------------------------------------------------------
@@ -168,3 +168,28 @@ def test_ni_configuration_ni_alpha_est_refuse():
     """Sans configuration ET sans alpha explicite, il n'y a rien a lire : ValueError."""
     with pytest.raises(ValueError):
         LisseurCible()
+
+
+
+def test_cible_temporisee_rearme_et_expire():
+    """Purpose: Verifier les pertes intermittentes et la frontiere exacte de peremption.
+    Inputs: None. Outputs: None.
+    """
+    suivi = CibleTemporisee(LisseurCible(alpha=.5), 1.5)
+    assert suivi.mettre_a_jour(None, 0) is None
+    assert suivi.mettre_a_jour((2, 4), 1) == (2, 4)
+    assert suivi.mettre_a_jour(None, 2) == (2, 4)
+    assert suivi.mettre_a_jour((4, 6), 2.25) == (3, 5)
+    assert suivi.mettre_a_jour(None, 3.5) == (3, 5)
+    assert suivi.mettre_a_jour(None, 3.75) is None
+    assert suivi.mettre_a_jour((8, 9), 4) == (8, 9)
+    assert suivi.mettre_a_jour((1, 2), 6) == (1, 2)  # pas de lissage avec une cible perimee
+    suivi.reset()
+    assert suivi.mettre_a_jour(None, 6.1) is None
+
+
+@pytest.mark.parametrize("delai", [0, -1, float("nan"), float("inf")])
+def test_cible_temporisee_rejette_delai_invalide(delai):
+    """Purpose: Refuser un reglage invalide. Inputs: delai (float). Outputs: None."""
+    with pytest.raises(ValueError, match="peremption_s"):
+        CibleTemporisee(LisseurCible(alpha=.5), delai)
