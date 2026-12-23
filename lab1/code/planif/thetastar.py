@@ -72,9 +72,11 @@ def planifier(monde: World, depart: Cellule, but: Cellule) -> ResultatPlanificat
         cellules_examinees += 1
 
         if actuelle == but:
+            chemin = _reconstruire(parent, depart, but)
             return ResultatPlanification(
-                chemin=_reconstruire(parent, depart, but),
-                longueur=cout_venu[actuelle],
+                chemin=chemin,
+                longueur=sum(monde.distance_euclidienne(a, b) for a, b in
+                             itertools.pairwise(chemin)),
                 cellules_examinees=cellules_examinees,
             )
 
@@ -96,25 +98,24 @@ def _mettre_a_jour_sommet(
     file: list[tuple[float, int, Cellule]],
     compteur: itertools.count,
 ) -> None:
+    """Purpose: Relaxer le voisin par le chemin de moindre cout pondere.
+    Inputs: monde (World), actuelle/voisine/but (Cellule), cout_venu et parent (dict),
+        file (list) de priorites, compteur (itertools.count) de departage.
+    Outputs: None; met a jour les structures de recherche si le cout diminue.
     """
-    Regle de Theta* (Nash et al.) : si le grand-parent de `actuelle` voit `voisine` en
-    ligne directe, on rattache `voisine` au grand-parent (saute `actuelle`) plutot qu'a
-    `actuelle` elle-meme, quand cela raccourcit le chemin.
-    """
-    # Indice : regle de Nash et al. : si le grand-parent voit voisine en ligne directe, rattacher au grand-parent plutot qu'a actuelle
-    # Tests : test_thetastar_a_moins_de_points_de_passage_qu_astar_sur_la_meme_grille, test_chemin_theta_reste_libre_de_collision
     grand_parent = parent[actuelle]
+    precedent = actuelle
+    nouveau_cout = cout_venu[actuelle] + monde.cout_deplacement(actuelle, voisine)
     if monde.ligne_de_vue_libre(grand_parent, voisine):
-        precedent = grand_parent
-    else:
-        precedent = actuelle
-
-    nouveau_cout = cout_venu[precedent] + monde.cout_deplacement(precedent, voisine)
+        raccourci = cout_venu[grand_parent] + monde.cout_deplacement(grand_parent, voisine)
+        if raccourci <= nouveau_cout:
+            precedent = grand_parent
+            nouveau_cout = raccourci
     if nouveau_cout < cout_venu.get(voisine, float("inf")):
         cout_venu[voisine] = nouveau_cout
         parent[voisine] = precedent
         # L'heuristique euclidienne convient aux segments a angle libre.
-        priorite = nouveau_cout + monde.cout_deplacement(voisine, but)
+        priorite = nouveau_cout + monde.distance_euclidienne(voisine, but)
         heapq.heappush(file, (priorite, next(compteur), voisine))
 
 

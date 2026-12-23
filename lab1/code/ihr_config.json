@@ -3,6 +3,9 @@
     "description": "Toutes les valeurs numeriques du solutionnaire 6MIG841. Aucune constante en dur dans le code (workflow.md R7).",
     "date": "2026-09-18",
     "sources": {
+      "projet_peremption_objet": "2026-12-09 : la boucle principale reutilise la valeur existante projet.modalites.objet.peremption_s pour conserver la derniere cible lissee pendant les pertes YOLO breves, sans modifier le cooldown STOP. La valeur initiale du projet est conservee (provenance de mesure non documentee); tests test_navigator.py et test_commandes_interactives.py.",
+      "projet_stop_cooldown": "2026-12-08 : stop_cooldown_s=3.0 secondes choisi par le demandeur dans la validation de la commande STOP; 2026-12-09 : le demandeur precise que la duree mesure un silence continu de tous les stimuli (objet YOLO brut, geste, voix, clavier), sur horloge monotone. Les vitesses, tolerances et periodes manuelles reutilisent les reglages existants du Projet et du Dev2.",
+      "projet_contournement": "2026-12-02 : poids_demi_plan_oppose_ratio=3.0 (rapport sans unite, poids normal=1 par definition), valeur initiale proposee et validee par le demandeur pour ajustement aux essais. marge_obstacle_unites=0.30, tolerance_cellule_carree_unites=1e-9, deplacement_replanification_cible_unites=0.50, deplacement_replanification_obstacle_unites=0.15, intervalle_replanification_s=1.0 et tolerance_point_unites=0.12 : valeurs reprises sans modification de projet/code/navigation_obstacles.py dans l archive fournie; vitesse_suivi_max_unites_s=0.5 : reprise de projet/code/projet_turtle.py. Leur provenance de mesure initiale n est pas documentee; elles sont conservees pour compatibilite, non mesurees ici. Le seuil de deplacement de la cible sert aussi a actualiser l axe du demi-plan quand la tortue avance.",
       "turtlesim": "Dimensions et pose initiale mesurees sur turtlesim (ROS2), canevas 11.088 x 11.088 unites, tortue au centre.",
       "devoir1": "Seuils issus des rapports etudiants Devoir1-1 (ANGLE_SEUIL 25, SEUIL_ANGLE_POUCE 30, REQUIRED_FERMES 4) et Devoir1-2 (threshold_thumb 0.08, threshold_finger 0.1).",
       "devoir2": "Vitesses issues des prompts etudiants Devoir2-2 (2.0 / 1.6) et Devoir2-3 (2.0 / 1.5). Valeur retenue 1.6.",
@@ -39,7 +42,8 @@
       "devoir2_openmp": "Ajoute le 2026-09-20. `voice_input` mourait au demarrage avec `OMP: Error #15: Initializing libomp.dll, but found libiomp5md.dll already initialized`, code de sortie 3, sans que la fenetre de saisie ne s'ouvre. Deux runtimes OpenMP dans un meme processus : `ctranslate2`, moteur de faster-whisper, apporte libomp.dll, et numpy compile avec MKL apporte libiomp5md.dll. Le conflit est devenu systematique le jour ou Whisper est charge AU DEMARRAGE, exigence de residence en VRAM. Valeur TRUE, contournement documente par Intel, applique au seul noeud concerne par `additional_env` du launch. RISQUE CONNU ET ASSUME : Intel avertit que deux runtimes coexistants peuvent produire des resultats faux ou un plantage. Le correctif propre serait d'eliminer un des deux runtimes, par exemple un numpy sans MKL dans l'environnement conda, ce qui n'a pas ete mesure ici.",
       "devoir2_grille": "devoir2.grille ajoutee le 2026-09-20, decision de l'enseignant : afficher pendant le Devoir 2 le vrai quadrillage 64x64 du Lab 1, celui de la solution de reference en lecture seule C:\\Users\\m3otis\\solution_robot_dimension. Inventaire complet de turtlesim mesure le meme jour : services Kill, SetPen, Spawn, TeleportAbsolute, TeleportRelative, plus /clear et /reset ; parametres background_r/g/b, qos_overrides.* et use_sim_time ; topics cmd_vel, color_sensor et pose par tortue, et AUCUN /tf. Aucune API de dessin, fond de couleur unie seulement : le crayon d'une tortue est le seul mecanisme qui allume un pixel dans turtlesim, donc afficher le quadrillage sans faire dessiner une tortue exige une seconde fenetre. Le trace n'est PAS recopie : Devoir2/code/grille_view.py importe planif.vue, le meme module que planif.app du Lab 1, pour qu'un seul quadrillage existe dans le depot. Le changement de repere est DERIVE a l'execution (turtlesim.canvas_width / grille.largeur_cellules = 11.088 / 64 = 0.17325 unite turtlesim par cellule) et jamais lu dans devoir2.obstacle.echelle_grille_vers_turtlesim, qui vaut encore 0.924 : cette valeur a ete calculee le 2026-09-19 pour la grille de 12 cellules de large remplacee par 64 le 2026-09-20, elle est donc PERIMEE et signalee comme telle a l'enseignant. Controle de la conversion : la pose de depart turtlesim (5.544, 5.544) tombe exactement au centre de la grille, (32.0, 32.0). intervalle_rafraichissement_s=0.1 reprend topics.voice_input_timer_period_s, deja la cadence de pompage d'une fenetre dans ce depot, plutot que d'introduire une seconde cadence a regler. trace_max_points=2000 borne l'accumulation de la trace (R10) : a 0.1 s par point cela couvre 200 s de mouvement continu, bien au-dela d'une commande du Devoir 2, et la trace defile ensuite. Couleurs et tailles choisies par l'agent executant pour rester lisibles sur le lightgray du quadrillage et distinctes des couleurs deja prises par planif_config.json (depart vert, but rouge, triangle orange, chemins bleu/violet/brun) : la tortue commandee est 'tab:cyan', la tortue-obstacle 'black' comme l'obstacle du planificateur, la trace 'tab:gray'. Aires de marqueur en points au carre, unite imposee par matplotlib.scatter. COMPLETE le 2026-09-21 : echantillons_par_cellule=4 ajoute, et les cles couleur_obstacle_tortue / aire_marqueur_obstacle retirees, apres une remarque de fond de l'enseignant. La premiere version tracait la tortue-obstacle comme un DISQUE pose par-dessus le quadrillage. Un quadrillage n'est pas un fond de plan : c'est une GRILLE D'OCCUPATION, ou chaque case porte la probabilite que l'obstacle y soit present, noir pour 1 et blanc pour 0. Un disque montre une forme que le planificateur ne voit pas, lui ne raisonnant que sur des cases. L'obstacle est donc desormais RASTERISE : occupation_disque estime la fraction de chaque cellule couverte par le disque, par echantillonnage regulier de echantillons_par_cellule au carre points, soit 16 points par case a 4. Ce nombre est un choix d'affichage, pas une mesure : l'erreur sur la fraction est bornee par la taille d'un sous-echantillon, un quart de cellule ici, ce qui suffit largement a un rendu ou une case fait quelques pixels. L'aire exacte d'une intersection disque-carre demanderait une integration par cas (le disque coupe un coin, un cote, deux cotes) pour une precision dont l'affichage n'a pas besoin. La methode est DETERMINISTE, aucun tirage aleatoire, donc le meme rendu a chaque appel (R19). Mesure du 2026-09-21 : le rayon de l'obstacle, 0.5 unite turtlesim, vaut 2.886 cellules sur la grille 64x64, soit environ 26 cellules entierement noires et une couronne de cellules grises.",
       "devoir2_synthese_vocale": "devoir2.synthese_vocale ajoutee le 2026-09-20, apres que l'enseignant a signale une voix saccadee et mauvaise en francais. Cause MESUREE le meme jour : pyttsx3 passe par SAPI5, et SAPI5 n'expose sur cette machine qu'UNE voix, TTS_MS_EN-US_ZIRA_11.0 (en-US), a rate 200. Le texte francais etait donc prononce par une voix americaine. Or TROIS voix francaises existent deja sur la machine, dans Speech_OneCore que SAPI5 n'expose pas : Microsoft Caroline, Microsoft Claude et Microsoft Nathalie, toutes French (Canada), c'est-a-dire l'accent du cours. Trois voies ont ete proposees a l'enseignant : copier les cles de registre OneCore vers SAPI5 (zero code mais droits administrateur sur HKLM), passer par WinRT (pas d'administrateur), ou piper-tts (local, pas d'administrateur, mais accent de France et modele de ~60 Mo a telecharger). L'enseignant a demande le plus simple SANS droits administrateur : WinRT. Mesure de faisabilite avant d'ecrire quoi que ce soit : Windows.Media.SpeechSynthesis rend par defaut 'Microsoft Caroline' en fr-CA sur ce poste, synthetise 241486 octets de audio/wav pour une phrase de confirmation du Devoir 2, entete RIFF/WAVE valide, et la lecture par winsound.PlaySound (bibliotheque standard, aucune dependance de plus) est audible. moteur='auto' essaie WinRT puis se rabat sur pyttsx3 puis sur le texte seul, en DISANT a chaque fois pourquoi (R8, jamais de repli silencieux) ; 'winrt' et 'pyttsx3' forcent un moteur, 'texte' coupe la synthese. langue_preferee='fr' selectionne la premiere voix dont la langue commence par ce prefixe : 'fr' et non 'fr-CA' pour qu'un poste configure en fr-FR trouve quand meme une voix francaise plutot que de se rabattre sur l'anglais. voix_preferee='' laisse WinRT choisir la voix par defaut du systeme, deja francaise ici ; y mettre 'Microsoft Nathalie' ou 'Microsoft Claude' impose l'une des deux autres. Le 'saccade' signale par l'enseignant tient aussi au debit : pyttsx3 annonce rate=200 mots/minute, au-dessus d'un debit de parole naturel ; WinRT n'expose pas de reglage de debit par cette API, mais la voix francaise supprime la cause principale, qui etait la prononciation du francais par un moteur anglais.",
-      "devoir2_transcription": "devoir2.transcription ajoutee le 2026-09-20, apres que l'enseignant a vu apparaitre dans la fenetre de saisie vocale « Sous-titres realises par l'Amara.org » puis « Merci d'avoir regarde cette video » alors qu'il n'avait rien dit. Ce ne sont pas des erreurs de reconnaissance mais des HALLUCINATIONS connues de Whisper : le modele a ete entraine sur des sous-titres de videos, et sur du silence ou du bruit de fond il produit les formules de fin de generique qu'il a le plus vues. La transcription du Devoir 2 etant PROGRESSIVE (le tampon est retranscrit toutes les speech_rafraichissement_secondes, meme avant que l'etudiant ait commence a parler), le cas du tampon quasi silencieux est ici la norme et non l'exception, d'ou la visibilite du defaut. Mesure independante le meme jour : deux sinusoides pures, sans aucune parole, se transcrivaient deja en « Sous-titres realises par la communaute d'Amara.org ». Deux garde-fous, complementaires et non redondants. (1) vad_filtre=true active le detecteur d'activite vocale de faster-whisper (Silero), qui ECARTE les plages sans parole avant de les soumettre au modele : c'est la correction de fond, elle supprime la cause. vad_duree_silence_min_ms=500 est la duree de silence a partir de laquelle une plage est coupee ; 500 ms est court devant une pause de reflexion mais long devant une respiration. (2) phrases_hallucinees est un filet de securite en DONNEES et non en code (R6) : une transcription qui, une fois normalisee, se reduit a l'une de ces formules est rendue vide plutot qu'affichee. La liste couvre les deux formules vues par l'enseignant et leurs variantes mesurees, en francais et en anglais. Elle est volontairement courte et n'agit que sur la phrase ENTIERE : filtrer des sous-chaines couperait une vraie commande qui les contiendrait par hasard. conditionner_sur_texte_precedent=false empeche le modele de se servir de sa propre sortie precedente comme contexte, mecanisme par lequel une hallucination unique se repete ensuite a chaque rafraichissement."
+      "devoir2_transcription": "devoir2.transcription ajoutee le 2026-09-20, apres que l'enseignant a vu apparaitre dans la fenetre de saisie vocale « Sous-titres realises par l'Amara.org » puis « Merci d'avoir regarde cette video » alors qu'il n'avait rien dit. Ce ne sont pas des erreurs de reconnaissance mais des HALLUCINATIONS connues de Whisper : le modele a ete entraine sur des sous-titres de videos, et sur du silence ou du bruit de fond il produit les formules de fin de generique qu'il a le plus vues. La transcription du Devoir 2 etant PROGRESSIVE (le tampon est retranscrit toutes les speech_rafraichissement_secondes, meme avant que l'etudiant ait commence a parler), le cas du tampon quasi silencieux est ici la norme et non l'exception, d'ou la visibilite du defaut. Mesure independante le meme jour : deux sinusoides pures, sans aucune parole, se transcrivaient deja en « Sous-titres realises par la communaute d'Amara.org ». Deux garde-fous, complementaires et non redondants. (1) vad_filtre=true active le detecteur d'activite vocale de faster-whisper (Silero), qui ECARTE les plages sans parole avant de les soumettre au modele : c'est la correction de fond, elle supprime la cause. vad_duree_silence_min_ms=500 est la duree de silence a partir de laquelle une plage est coupee ; 500 ms est court devant une pause de reflexion mais long devant une respiration. (2) phrases_hallucinees est un filet de securite en DONNEES et non en code (R6) : une transcription qui, une fois normalisee, se reduit a l'une de ces formules est rendue vide plutot qu'affichee. La liste couvre les deux formules vues par l'enseignant et leurs variantes mesurees, en francais et en anglais. Elle est volontairement courte et n'agit que sur la phrase ENTIERE : filtrer des sous-chaines couperait une vraie commande qui les contiendrait par hasard. conditionner_sur_texte_precedent=false empeche le modele de se servir de sa propre sortie precedente comme contexte, mecanisme par lequel une hallucination unique se repete ensuite a chaque rafraichissement.",
+      "projet_laya": "2026-12-09 : 5 Hz, 0.2 s, 0.5 unite/s, 1 rad/s et moteur Vega valides par le demandeur. Journal borne a 20 (maximum propose avant validation; ajustable). Tolerances, rayon, peremption et timeout d inference repris de V2/Dev2. Nombres-mots = equivalences linguistiques. Seuil de regroupement YOLO et seuil angulaire du pouce repris respectivement de deplacement_replanification_cible_unites et heading_tolerance_rad."
     }
   },
   "turtlesim": {
@@ -286,6 +290,89 @@
     }
   },
   "projet": {
+    "stop_cooldown_s": 3.0,
+    "confirmation_mots_liaison": [
+      "c est",
+      "je",
+      "bien",
+      "tout à fait",
+      "parfait",
+      "merci",
+      "effectivement",
+      "très"
+    ],
+    "instructions_interpretation": "Distingue tourner (rotation sur place) de contourner (preference de chemin). Prends a gauche/droite ou passe en haut/bas sont des preferences, pas des rotations. Reconnaitre les synonymes et les fautes de frappe. Une demande de stop/immobilisation doit donner arreter, meme dans une sequence. Les directives de mode, preference et reprise ont des grandeurs nulles. Si une demande de mouvement ne specifie pas de distance ou angle, utilise la valeur par defaut de l action indiquee ci-dessous. Ne pas inventer de mouvement en cas de demande hors catalogue; rendre une action arreter si incertain.",
+    "commandes_interactives": {
+      "arreter": [
+        "arrête-toi",
+        "arrêtes",
+        "immobilise",
+        "immobiliser",
+        "stopper",
+        "arrête tout",
+        "arrêt",
+        "arrête le robot",
+        "stoppe",
+        "immobilise-toi",
+        "pause",
+        "ne bouge plus",
+        "stope"
+      ],
+      "reprendre": [
+        "reprends",
+        "reprend",
+        "reprise",
+        "redémarre",
+        "continue",
+        "débloque",
+        "reprends la navigation"
+      ],
+      "priorite_objet": [
+        "donne la priorité à objet",
+        "donne la priorité à l’objet",
+        "priorité objet",
+        "priorité à yolo",
+        "suis la cible",
+        "mode objet",
+        "priorité image"
+      ],
+      "priorite_voix": [
+        "donne la priorité à voix",
+        "donne la priorité à la voix",
+        "priorité voix",
+        "mode voix",
+        "priorité commandes manuelles",
+        "priorité au clavier et à la voix"
+      ],
+      "contourner_gauche": [
+        "prends à gauche",
+        "prendre à gauche",
+        "passe à gauche",
+        "contourne par la gauche",
+        "plutôt à gauche"
+      ],
+      "contourner_droite": [
+        "prends à droite",
+        "prendre à droite",
+        "passe à droite",
+        "contourne par la droite",
+        "plutôt à droite"
+      ],
+      "contourner_haut": [
+        "plutôt en haut",
+        "passe en haut",
+        "contourne par le haut",
+        "prends par le haut",
+        "prends en haut"
+      ],
+      "contourner_bas": [
+        "plutôt en bas",
+        "passe en bas",
+        "contourne par le bas",
+        "prends par le bas",
+        "prends en bas"
+      ]
+    },
     "target_class": "cell phone",
     "fallback_classes": [
       "fork",
@@ -323,6 +410,14 @@
     "vitesse_lineaire_max": 2.0,
     "suivi_lisse_alpha": 0.4,
     "planificateur_defaut": "theta_star",
+    "poids_demi_plan_oppose_ratio": 3.0,
+    "marge_obstacle_unites": 0.3,
+    "tolerance_cellule_carree_unites": 1e-09,
+    "deplacement_replanification_cible_unites": 0.5,
+    "deplacement_replanification_obstacle_unites": 0.15,
+    "intervalle_replanification_s": 1.0,
+    "tolerance_point_unites": 0.12,
+    "vitesse_suivi_max_unites_s": 0.5,
     "aller_a_pose_max_iterations": 200,
     "regleur": {
       "parametres": {
@@ -347,6 +442,63 @@
           "description": "lissage exponentiel de la position de la cible suivie par YOLO, 1.0 ne filtre rien"
         }
       }
+    },
+    "laya": {
+      "modele": "nandakishorm/vega-U",
+      "device": "cuda",
+      "frequence_hz": 5,
+      "duree_action_s": 0.2,
+      "vitesse_lineaire_unites_s": 0.5,
+      "vitesse_angulaire_rad_s": 1.0,
+      "journal_max_commandes": 20,
+      "motifs_objectifs": {
+        "avancer": "(?:avance|avancer|va devant)(?: de)? (?P<valeur>\\d+(?:\\.\\d+)?|un|une|deux|trois|quatre|cinq|six|sept|huit|neuf|dix|quatre vingt dix|cent quatre vingt)(?:\\s*m|\\s*metre|\\s*metres|\\s*unite|\\s*unites)?",
+        "reculer": "(?:recule|reculer)(?: de)? (?P<valeur>\\d+(?:\\.\\d+)?|un|une|deux|trois|quatre|cinq|six|sept|huit|neuf|dix|quatre vingt dix|cent quatre vingt)(?:\\s*m|\\s*metre|\\s*metres|\\s*unite|\\s*unites)?",
+        "tourner_gauche": "(?:tourne|tourner) (?:a )?gauche(?: de)? (?P<valeur>\\d+(?:\\.\\d+)?|un|une|deux|trois|quatre|cinq|six|sept|huit|neuf|dix|quatre vingt dix|cent quatre vingt)(?:\\s*degre|\\s*degres|\\s*deg)?",
+        "tourner_droite": "(?:tourne|tourner) (?:a )?droite(?: de)? (?P<valeur>\\d+(?:\\.\\d+)?|un|une|deux|trois|quatre|cinq|six|sept|huit|neuf|dix|quatre vingt dix|cent quatre vingt)(?:\\s*degre|\\s*degres|\\s*deg)?"
+      },
+      "nombres_mots": {
+        "un": 1,
+        "une": 1,
+        "deux": 2,
+        "trois": 3,
+        "quatre": 4,
+        "cinq": 5,
+        "six": 6,
+        "sept": 7,
+        "huit": 8,
+        "neuf": 9,
+        "dix": 10,
+        "quatre vingt dix": 90,
+        "cent quatre vingt": 180
+      },
+      "instructions": "Choisis la prochaine action de la tortue. x vers droite, y vers haut; cap en radians depuis +x, positif antihoraire. Le journal horodate des commandes parfois contradictoires; les plus recentes peuvent remplacer les anciennes, sans priorite fixe de source. Ne ressuscite pas les ordres recouverts. Utilise les destinations et caps fixes. Seuls cible_yolo et pouce courants sont valides; une cible retiree ne doit plus etre suivie. Le pouce est une direction absolue de contournement. Evite le disque de rayon minimum, sans perdre l'objectif. Si arrivee dans la tolerance ou aucune intention pertinente, attends. Les actions ont une duree fixe; choisis la plus utile selon la geometrie.",
+      "criteres": {
+        "avancer": "Translation avant le long du cap actuel",
+        "reculer": "Translation arriere le long du cap actuel",
+        "tourner_gauche": "Rotation sur place antihoraire, cap augmente",
+        "tourner_droite": "Rotation sur place horaire, cap diminue",
+        "attendre": "Immobilite; objectif atteint, aucun objectif pertinent ou aucune action utile"
+      },
+      "directives_sans_but": [
+        "suis le téléphone",
+        "suis le telephone",
+        "suis l objet",
+        "suis la cible",
+        "passe plutôt en haut",
+        "passe plutôt en bas"
+      ],
+      "evenements_visuels": {
+        "objet": {
+          "presence": "Cible visuelle détectée ou déplacée",
+          "absence": "Cible visuelle retirée; ne plus utiliser les coordonnées antérieures"
+        },
+        "geste": {
+          "presence": "Direction absolue du pouce",
+          "absence": "Pouce non détecté; aucune préférence gestuelle actuelle"
+        }
+      },
+      "lecteur": "Qwen/Qwen3.5-0.8B"
     }
   },
   "bridge": {

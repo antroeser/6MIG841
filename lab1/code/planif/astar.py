@@ -79,9 +79,11 @@ def planifier(monde: World, depart: Cellule, but: Cellule) -> ResultatPlanificat
         cellules_examinees += 1
 
         if actuelle == but:
+            chemin = _reconstruire(parent, depart, but)
             return ResultatPlanification(
-                chemin=_reconstruire(parent, depart, but),
-                longueur=cout_venu[actuelle],
+                chemin=chemin,
+                longueur=sum(monde.distance_euclidienne(a, b) for a, b in
+                             itertools.pairwise(chemin)),
                 cellules_examinees=cellules_examinees,
             )
 

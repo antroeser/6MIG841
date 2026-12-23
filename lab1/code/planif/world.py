@@ -180,6 +180,10 @@ class World:
     """
 
     def __init__(self, config: dict[str, Any] | None = None):
+        """Purpose: Construire la grille, ses obstacles et ses poids unitaires.
+        Inputs: config (dict | None), configuration injectee ou chargee du fichier.
+        Outputs: None; ConfigError ou CelluleInvalideError si grille invalide.
+        """
         donnees = config if config is not None else load_config()
 
         grille = donnees.get("grille")
@@ -202,6 +206,7 @@ class World:
             )
 
         self._occupees: set[Cellule] = set()
+        self._poids: dict[Cellule, float] = {}
         obstacle_initial = donnees.get("obstacle_initial")
         if obstacle_initial:
             self._occupees |= rectangle_vers_cellules(obstacle_initial)
@@ -297,11 +302,63 @@ class World:
             if self.est_dans_la_grille((colonne + dc, ligne + dl))
         ]
 
+    def definir_poids(self, cellule: Cellule, poids: float) -> None:
+        """Purpose: Affecter un multiplicateur de cout a une cellule libre ou occupee.
+        Inputs: cellule (Cellule), indice valide; poids (float), multiplicateur >= 1.
+        Outputs: None; ValueError si poids invalide, CelluleInvalideError hors grille.
+        """
+        self._verifier_dans_la_grille(cellule)
+        if not math.isfinite(poids) or poids < 1:
+            raise ValueError(f"Poids de cellule invalide : {poids}")
+        if poids == 1:
+            self._poids.pop(cellule, None)
+        else:
+            self._poids[cellule] = poids
+
+    def distance_euclidienne(self, a: Cellule, b: Cellule) -> float:
+        """Purpose: Mesurer la distance non ponderee entre deux centres.
+        Inputs: a, b (Cellule), extremites. Outputs: float, unites de monde.
+        """
+        return math.hypot(b[0] - a[0], b[1] - a[1]) * self.taille_cellule
+
     def cout_deplacement(self, a: Cellule, b: Cellule) -> float:
-        """Distance euclidienne entre deux cellules, en unites (pas necessairement adjacentes)."""
-        ax, ay = a
-        bx, by = b
-        return math.hypot(bx - ax, by - ay) * self.taille_cellule
+        """Purpose: Integrer le poids sur la longueur exacte traversee dans chaque cellule.
+        Details: Les franchissements de frontiere sont ordonnes par produits croises
+            entiers; un contact ponctuel avec un coin ne contribue pas au cout.
+            L'occupation reste controlee separement par voisins/ligne_de_vue_libre.
+        Inputs: a, b (Cellule), centres dans la grille.
+        Outputs: float, distance ponderee; identique a la distance si poids unitaires.
+        """
+        distance = self.distance_euclidienne(a, b)
+        if not self._poids or a == b:
+            return distance
+        colonne, ligne = a
+        dc, dl = abs(b[0] - colonne), abs(b[1] - ligne)
+        sc = (b[0] > colonne) - (b[0] < colonne)
+        sl = (b[1] > ligne) - (b[1] < ligne)
+        fc = fl = 1
+        precedent = total = 0.0
+        while (colonne, ligne) != b:
+            croisement_c = fc * dl
+            croisement_l = fl * dc
+            if croisement_c < croisement_l:
+                t = fc / (2 * dc)
+                suivant = (colonne + sc, ligne)
+                fc += 2
+            elif croisement_l < croisement_c:
+                t = fl / (2 * dl)
+                suivant = (colonne, ligne + sl)
+                fl += 2
+            else:
+                t = fc / (2 * dc)
+                suivant = (colonne + sc, ligne + sl)
+                fc += 2
+                fl += 2
+            total += (t - precedent) * self._poids.get((colonne, ligne), 1)
+            precedent = t
+            colonne, ligne = suivant
+        total += (1 - precedent) * self._poids.get(b, 1)
+        return distance * total
 
     def distance_heuristique(self, a: Cellule, b: Cellule) -> float:
         """
