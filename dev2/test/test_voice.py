@@ -502,3 +502,27 @@ def test_ecouter_respecte_la_duree_maximale_d_ecoute(micro_factice, cfg, monkeyp
     micro.ecouter("Commande ?")
 
     assert any("duree maximale" in texte for texte in fenetre.textes_affiches)
+
+
+def test_transcription_partielle_permet_stop_sans_entree(micro_factice):
+    """Purpose: Verifier le rappel progressif et l'abandon du tampon devenu obsolete.
+    Inputs: micro_factice (fixture), micro et transcripteur simules. Outputs: None.
+    """
+    stop = threading.Event()
+    transcriptions = []
+    class FenetreStop(_FausseFenetre):
+        """Fenetre qui se libere seulement apres le rappel de securite."""
+        def attendre_confirmation(self):
+            """Purpose: Attendre STOP sans touche. Inputs: None. Outputs: str."""
+            assert stop.wait(2)
+            return "STOP"
+    micro = micro_factice(lambda audio: "STOP", affichage=FenetreStop())
+    micro._rafraichissement = .01  # cadence de fixture, pas un parametre de production
+    def reception(texte):
+        """Purpose: Enregistrer le partiel et arreter la capture. Inputs: texte (str).
+        Outputs: None.
+        """
+        transcriptions.append(texte)
+        stop.set()
+    assert micro.ecouter(on_transcription=reception, annuler_si=stop.is_set) == ""
+    assert transcriptions == ["STOP"]

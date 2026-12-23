@@ -180,3 +180,14 @@ def test_close_est_idempotent(faux_tk, fenetre_cfg):
     fenetre.close()  # ne doit pas lever
 
     assert fenetre.fermee is True
+
+
+def test_envoi_automatique_stop_sans_entree(faux_tk, fenetre_cfg):
+    """Purpose: Verifier que l'envoi automatique ne necessite aucun evenement Tk.
+    Inputs: faux_tk, fenetre_cfg (fixtures). Outputs: None.
+    """
+    fenetre = _construire(fenetre_cfg)
+    fenetre.afficher_texte("STOP")
+    fenetre.envoyer_automatiquement()
+    assert fenetre.attendre_confirmation() == "STOP"
+    assert fenetre._confirmation_en_attente is None
