@@ -27,10 +27,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-_ICI = Path(__file__).resolve().parent
-_RACINE = _ICI.parent.parent
-sys.path.insert(0, str(_ICI))
-sys.path.insert(0, str(_RACINE / "lab1" / "code"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import rclpy  # noqa: E402
 from rclpy.node import Node  # noqa: E402

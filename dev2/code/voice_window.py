@@ -224,13 +224,6 @@ class VoiceWindow:
                 return texte
             time.sleep(self._intervalle_pompe)
 
-    def envoyer_automatiquement(self) -> None:
-        """Purpose: Liberer l'ecoute apres un STOP sans appui sur Entree.
-        Inputs: None. Outputs: None; aucun appel tkinter depuis le fil audio.
-        """
-        if not self._fermee:
-            self._confirmation_en_attente = self._texte_courant
-
     def close(self) -> None:
         """Fermer la fenetre. Rappelable deux fois sans effet (meme contrat que EntreeVocale.close())."""
         if self._fermee:
